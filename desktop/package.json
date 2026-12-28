@@ -1,0 +1,30 @@
+{
+  "name": "gamedev-shortlist",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Finds game development jobs, ranks them against your CV, tailors your documents and helps you apply.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node server/index.js --demo",
+    "test": "node --test test/*.test.js",
+    "setup-browser": "playwright install chromium"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "diff": "^10.0.1",
+    "docx": "^9.21.0",
+    "express": "^5.3.0",
+    "mammoth": "^1.13.1",
+    "multer": "^2.5.0",
+    "nodemailer": "^11.4.1",
+    "pdfjs-dist": "^6.5.438",
+    "pdfkit": "^0.21.0",
+    "playwright": "^1.63.0",
+    "zod": "^4.6.7"
+  }
+}
