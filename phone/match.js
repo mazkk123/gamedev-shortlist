@@ -94,7 +94,7 @@ export function scoreJob(job, p) {
   let place;
   if (town && at([town])) place = 9;
   else if (job.remote && p.search.remoteOk) place = 8;
-  else if (at((COUNTRY[p.search.country] || '').split('|').filter(Boolean))) place = 7;
+  else if (job.countries?.includes(p.search.country) || at((COUNTRY[p.search.country] || '').split('|').filter(Boolean))) place = 7;
   else if (!loc || /multiple|various|worldwide|global/.test(loc)) place = 5;
   else { place = 0; penalty += 14; notes.push('outside your country'); }
   const age = (Date.now() - new Date(job.posted || job.firstSeen)) / 864e5;
@@ -115,3 +115,60 @@ export function grouped(list) {
   return [...by.values()].sort((a, b) => b.score.total - a.score.total);
 }
 
+
+// ---------- places
+const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+const SHORT = { us: 'US', gb: 'UK', ae: 'UAE', kr: 'South Korea', cz: 'Czechia', hk: 'Hong Kong', tr: 'Turkey' };
+export const countryName = c => SHORT[c] || names?.of(c.toUpperCase()) || c.toUpperCase();
+const ISO = 'ae ar at au ba be bg br by ca ch cl cn co cr cy cz de dk ee eg es fi fr gb ge gr hk hr hu id ie il in is it jo jp ke kr kz lt lu lv ma md me mk mt mx my ng nl no nz pe ph pk pl pt ro rs ru sa se sg si sk th tn tr tw ua us uy vn za'.split(' ');
+const PLACE = new Map(ISO.map(c => [(names?.of(c.toUpperCase()) || c).toLowerCase(), c]));
+for (const [c, l] of Object.entries({
+  us: 'us|usa|u.s.|u.s|united states|united states of america', gb: 'uk|u.k.|united kingdom|great britain|england|scotland|wales|northern ireland', ae: 'uae|united arab emirates', kr: 'korea|south korea|republic of korea', cz: 'czech republic|czechia', tr: 'turkey|türkiye', hk: 'hong kong', nl: 'the netherlands|netherlands|holland', vn: 'vietnam|viet nam', cn: 'mainland china|china',
+})) for (const n of l.split('|')) PLACE.set(n, c);
+// Used only when no country is named.
+const INSIDE = new Map();
+for (const [c, l] of Object.entries({
+  us: 'alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|san francisco bay area|bay area|san francisco|los angeles|new york city|seattle|bellevue|austin|boston|chicago|san diego|san mateo|novato|carlsbad|sparks|las vegas|irvine|culver city|sunnyvale|santa monica|cary|burbank',
+  ca: 'british columbia|ontario|quebec|québec|alberta|nova scotia|manitoba|saskatchewan|new brunswick|montreal|montréal|vancouver|toronto|quebec city|burnaby|edmonton|halifax|ottawa|waterloo',
+  gb: 'london|guildford|brighton|manchester|leeds|edinburgh|glasgow|dundee|cambridge|oxford|leamington spa|liverpool|newcastle|sheffield|nottingham|birmingham|bristol', de: 'berlin|hamburg|munich|münchen|frankfurt|cologne|köln|düsseldorf', fr: 'paris|lyon|montpellier|bordeaux|annecy', es: 'barcelona|madrid|seville|malaga|málaga', pl: 'warsaw|krakow|kraków|wroclaw|wrocław', fi: 'helsinki|espoo', se: 'stockholm|malmö|malmo|gothenburg', nl: 'amsterdam|utrecht|rotterdam', ie: 'dublin|cork', it: 'milan|rome', cn: 'shanghai|beijing|guangzhou|shenzhen|chengdu', jp: 'tokyo|osaka|kyoto', kr: 'seoul', tw: 'taipei|hsinchu', in: 'bangalore|bengaluru|pune|hyderabad|mumbai|gurugram|noida|chennai|delhi', au: 'sydney|melbourne|brisbane|adelaide|perth', ae: 'dubai|abu dhabi', il: 'tel aviv', ro: 'bucharest', bg: 'sofia', ua: 'kyiv|kiev|lviv', pt: 'lisbon|porto', cz: 'prague|brno', mx: 'mexico city', br: 'são paulo|sao paulo', tr: 'istanbul', dk: 'copenhagen', no: 'oslo', be: 'brussels|ghent', at: 'vienna', hu: 'budapest', cy: 'limassol|nicosia', rs: 'belgrade', vn: 'ho chi minh city|hanoi', my: 'kuala lumpur',
+})) for (const n of l.split('|')) if (n) INSIDE.set(n, c);
+const STATES = new Set('al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc'.split(' ')), PROVINCES = new Set('bc on qc ab ns mb sk nb'.split(' '));
+
+/** "US - Culver City, California, United States" becomes { codes: ['us'], label: 'Culver City, US' }. `iso` means a trailing two-letter code is always a country; `first` puts that country's places first. */
+export function readPlace(location, iso = false, first = '') {
+  const parts = String(location || '').split(/;|\||\bor\b/).map(seg => {
+    const toks = seg.replace(/[()]/g, ',').split(/,|\s[-–]\s|\//).map(t => t.trim()).filter(t => t && !/^republic of$/i.test(t)), low = toks.map(t => t.toLowerCase());
+    // "Georgia" beside a US city or on its own is the state; the country always comes with Tbilisi or Batumi.
+    const named = t => t === 'georgia' && !low.some(x => /tbilisi|batumi/.test(x)) ? null : PLACE.get(t);
+    let code = low.map(named).find(Boolean) || low.map(t => iso && t.length === 2 && ISO.includes(t) ? t : null).find(Boolean) || low.map(t => INSIDE.get(t)).find(Boolean);
+    const two = low.length > 1 ? low.at(-1) : '';
+    if (!code && two.length === 2) code = PROVINCES.has(two) ? 'ca' : STATES.has(two) ? 'us' : ISO.includes(two) ? two : null;
+    const remote = low.some(t => /\bremote\b/.test(t)), city = toks.find((t, i) => !named(low[i]) && !/^[A-Z]{2}$/.test(t) && !/\bremote\b|^(hybrid|anywhere)$/i.test(t));
+    return { code, label: [remote && 'Remote', city, code && countryName(code)].filter((x, i, a) => x && a.indexOf(x) === i).join(', ') || seg.trim() };
+  }).filter(p => p.label);
+  if (first) parts.sort((a, b) => (b.code === first) - (a.code === first));
+  const labels = [...new Set(parts.map(p => p.label))];
+  return { codes: [...new Set(parts.map(p => p.code).filter(Boolean))], label: labels.length > 1 ? `${labels[0]} +${labels.length - 1}` : labels[0] || '' };
+}
+
+// ---------- skill gaps
+const NICE = /\b(nice[- ]to[- ]haves?|bonus|pluses|a plus|preferred|desirable|desired|advantage(ous)?|ideally|extra credit)\b/i, MUST = /\b(requirements?|required|must|qualifications?|essential|minimum|what you.ll (need|bring)|what we.re looking for|you have|you bring|who you are|about you)\b/i;
+/** Every skill the posting asks for: whether you show it, how firmly it is asked for, and the line that asks. */
+export function skillCheck(title, description, terms, have) {
+  const lines = []; let section = '';
+  for (const raw of description.split('\n')) {
+    const l = raw.trim(); if (!l) continue;
+    const bullet = /^[-•*·]/.test(l), heading = !bullet && l.length < 80 && !/[.!;,]$/.test(l) && (/[:?]$/.test(l) || l.split(' ').length <= 8);
+    if (heading) section = NICE.test(l) ? 'nice' : MUST.test(l) ? 'must' : /^skills:/i.test(l) ? section : '';
+    if (/^skills: /i.test(l)) { lines.push({ s: l, kind: 'must', tag: true }); continue; }
+    for (const s of l.replace(/^[-•*·]\s*/, '').split(/(?<=[.!?;])\s+(?=[A-Z])/)) lines.push({ s, kind: NICE.test(s) ? 'nice' : section === 'nice' ? 'nice' : section === 'must' || /\b(must|required)\b/i.test(s) ? 'must' : '', heading });
+  }
+  const order = { must: 0, '': 1, nice: 2 };
+  return terms.map(name => {
+    const t = TERMS.find(x => x.name === name), hits = t ? lines.filter(l => hasTerm(t, l.s)) : [], inTitle = !!t && hasTerm(t, title);
+    const kind = inTitle ? 'must' : hits.map(l => l.kind).sort((a, b) => order[a] - order[b])[0] || '';
+    const q = hits.filter(l => !l.tag && !l.heading).sort((a, b) => order[a.kind] - order[b.kind])[0]?.s || '';
+    return { name, have: have.has(name), kind, inTitle, quote: q.length > 190 ? around(q, t) : q };
+  }).sort((a, b) => order[a.kind] - order[b.kind] || weight(b.name) - weight(a.name));
+}
+function around(s, t) { const i = (t.ci?.exec(s) || t.cs?.exec(s))?.index || 0, a = Math.max(0, s.lastIndexOf(' ', Math.max(0, i - 80))), b = s.indexOf(' ', i + 95); return `${a ? '…' : ''}${s.slice(a, b < 0 ? undefined : b).trim()}${b < 0 ? '' : '…'}`; }
